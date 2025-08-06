@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Dashboard Pemantauan Alat</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body { font-family: Arial, sans-serif; padding: 20px; }
+    .section { margin-bottom: 30px; }
+    .card { border: 1px solid #ccc; padding: 15px; margin: 10px 0; }
+    .row { display: flex; flex-wrap: wrap; gap: 20px; }
+    .col { flex: 1 1 300px; }
+  </style>
+</head>
+<body>
+
+  <h2>Dashboard Pemantauan Kinerja Alat</h2>
+
+  <!-- Harga per KWh -->
+  <div class="section">
+    <label for="hargaKwh">Harga Listrik per kWh (Rp):</label>
+    <input type="number" id="hargaKwh" value="1500" />
+    <button onclick="updateDashboard()">Hitung Ulang</button>
+  </div>
+
+  <!-- Bagian A & B -->
+  <div class="row section">
+    <div class="card col">
+      <h3>Total Konsumsi (Rp)</h3>
+      <p id="totalKonsumsi">Loading...</p>
+    </div>
+    <div class="card col">
+      <h3>Total Durasi Kerja (Jam)</h3>
+      <p id="totalDurasi">Loading...</p>
+    </div>
+  </div>
+
+  <!-- Bagian C: Uji Kinerja -->
+  <div class="section card">
+    <h3>Uji Kinerja Alat (Data Terbaru)</h3>
+    <ul id="dataTerkini"></ul>
+  </div>
+
+  <!-- Bagian D -->
+  <div class="section card">
+    <h3>Grafik Harian Durasi Kerja</h3>
+    <canvas id="grafikHarian" width="400" height="200"></canvas>
+  </div>
+
+  <!-- Bagian E -->
+  <div class="section card">
+    <h3>Grafik Bulanan Durasi Kerja</h3>
+    <canvas id="grafikBulanan" width="400" height="200"></canvas>
+  </div>
+
+<script>
+  const channelID = "3014270";
+  const readAPIKey = "9KPLSQV2UL7TZWGT";
+
+  let hargaPerKwh = 1500;
+
+  async function fetchData() {
+    const url = `https://api.thingspeak.com/channels/${channelID}/feeds.json?results=100`;
+    const res = await fetch(url + `&api_key=${readAPIKey}`);
+    const data = await res.json();
+    return data.feeds;
+  }
+
+  function parseFloatOrZero(v) {
+    const f = parseFloat(v);
+    return isNaN(f) ? 0 : f;
+  }
+
+  async function updateDashboard() {
+    hargaPerKwh = parseFloat(document.getElementById("hargaKwh").value) || 1500;
+
+    const feeds = await fetchData();
+
+    let totalEnergi = 0;
+    let totalDurasi = 0;
+    let dataTerkini = feeds[feeds.length - 1];
+
+    let durasiPerHari = {}; // untuk D
+    let durasiPerBulan = {}; // untuk E
+
+    feeds.forEach(feed => {
+      const energi = parseFloatOrZero(feed.field4); // energi (kWh)
+      const durasi = parseFloatOrZero(feed.field7); // durasi aktif (detik)
+
+      totalEnergi += energi;
+      totalDurasi += durasi;
+
+      const tanggal = new Date(feed.created_at);
+      const tglStr = tanggal.toISOString().slice(0, 10); // YYYY-MM-DD
+      const blnStr = tanggal.toISOString().slice(0, 7); // YYYY-MM
+
+      durasiPerHari[tglStr] = (durasiPerHari[tglStr] || 0) + durasi;
+      durasiPerBulan[blnStr] = (durasiPerBulan[blnStr] || 0) + durasi;
+    });
+
+    // A
+    const totalKonsumsi = totalEnergi * hargaPerKwh;
+    document.getElementById("totalKonsumsi").innerText = `Rp ${totalKonsumsi.toLocaleString()}`;
+
+    // B
+    const totalDurasiJam = (totalDurasi / 3600).toFixed(2);
+    document.getElementById("totalDurasi").innerText = `${totalDurasiJam} jam`;
+
+    // C
+    document.getElementById("dataTerkini").innerHTML = `
+      <li>Tegangan: ${dataTerkini.field1} V</li>
+      <li>Arus: ${dataTerkini.field2} A</li>
+      <li>Daya: ${dataTerkini.field3} Watt</li>
+      <li>Energi: ${dataTerkini.field4} kWh</li>
+      <li>Frekuensi: ${dataTerkini.field5} Hz</li>
+      <li>Power Factor: ${dataTerkini.field6}</li>
+    `;
+
+    // D
+    renderChart('grafikHarian', 'Durasi Harian (detik)', durasiPerHari);
+    renderChart('grafikBulanan', 'Durasi Bulanan (detik)', durasiPerBulan);
+  }
+
+  function renderChart(canvasId, label, dataMap) {
+    const ctx = document.getElementById(canvasId).getContext('2d');
+    new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: Object.keys(dataMap),
+        datasets: [{
+          label: label,
+          data: Object.values(dataMap),
+          fill: false,
+          borderWidth: 2
+        }]
+      },
+      options: {
+        responsive: true,
+        scales: {
+          y: { beginAtZero: true }
+        }
+      }
+    });
+  }
+
+  updateDashboard(); // awal load
+</script>
+
+</body>
+</html>
